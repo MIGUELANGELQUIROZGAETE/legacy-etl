@@ -1,0 +1,19 @@
+apiVersion: lab/v1
+kind: System
+metadata:
+  name: legacy-etl
+  owner: team-data
+  description: ETL legado deliberadamente vulnerable (solo vuln-lab, ADR-0017)
+spec:
+  lifecycle: vulnerable
+  deploy: vuln-lab-only
+  components:
+    - name: etl-app
+      type: python-api
+      path: etl-app
+      port: 5000
+      database: false
+      provides: []
+      consumes: []
+      publishes: []
+      schedule: null

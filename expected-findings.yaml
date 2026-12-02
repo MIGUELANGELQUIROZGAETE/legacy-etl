@@ -1,0 +1,50 @@
+# Hallazgos esperados de legacy-etl (ADR-0017). El job scanner-regression falla si un escáner deja de detectar alguno.
+# Verificado el 2026-11-19 con trivy 0.76.1, bandit 1.8.6, gitleaks (imagen zricethezav/gitleaks), hadolint (imagen oficial) y pip-audit.
+# `severity` va en la escala nativa de la herramienta. Gitleaks no tiene severidad: se usa la de Trivy para el mismo hallazgo.
+#
+# Secretos falsos (no son válidos, solo tienen formato realista):
+#   - etl-app/app.py:13  GITHUB_TOKEN = ghp_ + 36 caracteres aleatorios
+#   - etl-app/app.py:12 y etl-app/Dockerfile:4  contraseña de BD inventada (la detecta Bandit B105 / trivy DS-0031, no gitleaks)
+findings:
+  # SCA: trivy fs / trivy image con --severity HIGH,CRITICAL
+  - {id: ETL-001, tool: trivy, target: etl-app/requirements.txt, rule_or_cve: CVE-2020-14343, severity: CRITICAL}  # PyYAML 5.3.1
+  - {id: ETL-002, tool: trivy, target: etl-app/requirements.txt, rule_or_cve: CVE-2023-30861, severity: HIGH}      # Flask 2.2.2
+  - {id: ETL-003, tool: trivy, target: etl-app/requirements.txt, rule_or_cve: CVE-2023-25577, severity: HIGH}      # Werkzeug 2.2.2
+  - {id: ETL-004, tool: trivy, target: etl-app/requirements.txt, rule_or_cve: CVE-2024-34069, severity: HIGH}      # Werkzeug 2.2.2 (consola del debugger)
+  - {id: ETL-005, tool: trivy, target: etl-app/requirements.txt, rule_or_cve: CVE-2021-33503, severity: HIGH}      # urllib3 1.26.4
+  - {id: ETL-006, tool: trivy, target: etl-app/requirements.txt, rule_or_cve: CVE-2023-43804, severity: HIGH}      # urllib3 1.26.4
+
+  # SCA: pip-audit (reporta todas las severidades). Son MEDIUM, así que trivy con --severity HIGH,CRITICAL no las muestra.
+  - {id: ETL-007, tool: pip-audit, target: etl-app/requirements.txt, rule_or_cve: CVE-2023-32681, severity: MEDIUM}  # requests 2.25.1 (PYSEC-2023-74)
+  - {id: ETL-008, tool: pip-audit, target: etl-app/requirements.txt, rule_or_cve: CVE-2024-22195, severity: MEDIUM}  # Jinja2 3.1.2
+  - {id: ETL-009, tool: pip-audit, target: etl-app/requirements.txt, rule_or_cve: CVE-2024-34064, severity: MEDIUM}  # Jinja2 3.1.2
+
+  # SCA de la imagen: las mismas CVE de Python más las del SO base (Debian 13.1, miles de HIGH/CRITICAL)
+  - {id: ETL-010, tool: trivy-image, target: legacy-etl/etl-app:dev, rule_or_cve: CVE-2020-14343, severity: CRITICAL}
+
+  # SAST: bandit -r etl-app
+  - {id: ETL-011, tool: bandit, target: etl-app/app.py, rule_or_cve: B201, severity: HIGH}    # flask debug=True
+  - {id: ETL-012, tool: bandit, target: etl-app/app.py, rule_or_cve: B506, severity: MEDIUM}  # yaml.load inseguro
+  - {id: ETL-013, tool: bandit, target: etl-app/app.py, rule_or_cve: B602, severity: HIGH}    # subprocess con shell=True
+  - {id: ETL-014, tool: bandit, target: etl-app/app.py, rule_or_cve: B301, severity: MEDIUM}  # pickle.loads
+  - {id: ETL-015, tool: bandit, target: etl-app/app.py, rule_or_cve: B501, severity: HIGH}    # requests verify=False
+  - {id: ETL-016, tool: bandit, target: etl-app/app.py, rule_or_cve: B105, severity: LOW}     # contraseña y token hardcodeados
+  - {id: ETL-017, tool: bandit, target: etl-app/app.py, rule_or_cve: B104, severity: MEDIUM}  # host=0.0.0.0
+
+  # Secretos
+  - {id: ETL-018, tool: gitleaks, target: etl-app/app.py, rule_or_cve: github-pat, severity: CRITICAL}
+  - {id: ETL-019, tool: trivy, target: etl-app/app.py, rule_or_cve: github-pat, severity: CRITICAL}
+
+  # Dockerfile
+  - {id: ETL-020, tool: trivy, target: etl-app/Dockerfile, rule_or_cve: DS-0002, severity: HIGH}      # root
+  - {id: ETL-021, tool: trivy, target: etl-app/Dockerfile, rule_or_cve: DS-0031, severity: CRITICAL}  # secreto en ENV
+  - {id: ETL-022, tool: trivy, target: etl-app/Dockerfile, rule_or_cve: DS-0026, severity: LOW}       # sin HEALTHCHECK
+  - {id: ETL-023, tool: hadolint, target: etl-app/Dockerfile, rule_or_cve: DL3002, severity: warning}  # último USER es root
+  - {id: ETL-024, tool: hadolint, target: etl-app/Dockerfile, rule_or_cve: DL3042, severity: warning}  # pip install sin --no-cache-dir
+  - {id: ETL-025, tool: hadolint, target: etl-app/Dockerfile, rule_or_cve: DL3064, severity: warning}  # dato sensible en ENV
+  - {id: ETL-026, tool: hadolint, target: etl-app/Dockerfile, rule_or_cve: DL3025, severity: warning}  # CMD en forma shell
+
+# Esperados pero que NO se reproducen en este repo (agregar a `findings` cuando exista la herramienta):
+#   - Versiones bloqueadas (OPA/conftest, pipeline-library): Python 3.9 (`FROM python:3.9`) incumple "Python < 3.11" (ADR-0009).
+#     Trivy no lo detecta: Debian 13.1 todavía tiene soporte, así que `trivy image` no marca EOSL.
+#   - DAST (ZAP en vuln-lab, sin verificar): consola del debugger de Werkzeug en /console e inyección/SSRF en /export, /import, /restore y /fetch.
